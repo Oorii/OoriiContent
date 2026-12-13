@@ -53,6 +53,18 @@ def configure_render(engine="eevee", width=1080, height=1920, samples=None, fram
         scn.cycles.samples = samples or 32
         scn.cycles.use_denoising = True
         scn.cycles.device = "CPU"
+        scn.cycles.max_bounces = 3
+        scn.cycles.diffuse_bounces = 2
+        scn.cycles.glossy_bounces = 1
+        scn.cycles.transmission_bounces = 1
+        scn.cycles.transparent_max_bounces = 4
+        scn.cycles.caustics_reflective = scn.cycles.caustics_refractive = False
+        scn.render.use_persistent_data = True   # keep BVH between frames of an animation
+        scn.cycles.volume_bounces = 0
+        scn.cycles.use_adaptive_sampling = True
+        scn.cycles.adaptive_threshold = 0.05
+        if hasattr(scn.cycles, "denoiser"):
+            scn.cycles.denoiser = "OPENIMAGEDENOISE"
     else:
         r.engine = eevee_engine_id()
         ee = scn.eevee
@@ -61,14 +73,11 @@ def configure_render(engine="eevee", width=1080, height=1920, samples=None, fram
         for flag in ("use_gtao", "use_bloom", "use_shadows", "use_raytracing"):
             if hasattr(ee, flag):
                 setattr(ee, flag, True)
-    # Saturated game-cinematic colour: AgX with the Punchy look where available.
-    vt = [i.identifier for i in scn.view_settings.bl_rna.properties["view_transform"].enum_items]
-    scn.view_settings.view_transform = "AgX" if "AgX" in vt else "Filmic"
-    looks = [i.identifier for i in scn.view_settings.bl_rna.properties["look"].enum_items]
-    for lk in ("AgX - Punchy", "Punchy", "Medium High Contrast"):
-        if lk in looks:
-            scn.view_settings.look = lk
-            break
+    # Game-cinematic colour: "Standard" keeps saturated albedo colours saturated (AgX desaturates them).
+    scn.view_settings.view_transform = "Standard"
+    scn.view_settings.look = "None"
+    scn.view_settings.exposure = 0.0
+    scn.view_settings.gamma = 1.0
     return scn
 
 
@@ -258,7 +267,8 @@ class Character:
         self.brows, self.pupils = [], []
         for side in (1, -1):
             box(f"{self.id}_eye{side}", (0.13, 0.02, 0.15), (0.13 * side, y, z), white, h)
-            p = box(f"{self.id}_pupil{side}", (0.07, 0.02, 0.09), (0.13 * side, y - 0.012, z - 0.01), black, h)
+            p = box(f"{self.id}_pupil{side}", (0.08, 0.02, 0.10), (0.13 * side, y - 0.012, z - 0.01), black, h)
+            box(f"{self.id}_glint{side}", (0.025, 0.01, 0.03), (0.02, -0.012, 0.025), white, p)
             self.pupils.append(p)
             b = box(f"{self.id}_brow{side}", (0.15, 0.02, 0.035), (0.13 * side, y - 0.005, z + 0.12), black, h)
             self.brows.append(b)
@@ -289,7 +299,7 @@ class Character:
         tilt, raise_, mouth, pup = EXPRESSIONS[name]
         for i, b in enumerate(self.brows):
             side = 1 if i == 0 else -1
-            b.rotation_euler = (0, -tilt * side, 0)
+            b.rotation_euler = (0, tilt * side, 0)   # +tilt = inner ends down (determined), -tilt = inner ends up (worried)
             b.location.z = 0.15 + raise_
             b.keyframe_insert("rotation_euler", frame=frame)
             b.keyframe_insert("location", frame=frame)
@@ -326,12 +336,12 @@ class Character:
 
     def read(self, f0, f1, notebook=True):
         """Both arms raised in front, head tilted down; optional notebook prop."""
-        up = (-1.25, 0, 0.18)
-        up_r = (-1.25, 0, -0.18)
+        up = (-1.25, 0, -0.35)     # forearms angle inward so both hands meet the notebook edges
+        up_r = (-1.25, 0, 0.35)
         for f in range(f0, f1 + 1, 20):
             self._key_pose(f, head_pitch=0.30 + 0.03 * math.sin(f / 9), arm_l=up, arm_r=up_r)
         if notebook:
-            return notebook_prop(f"{self.id}_notebook", parent=self.hip, loc=(0, -0.55, 0.55))
+            return notebook_prop(f"{self.id}_notebook", parent=self.hip, loc=(0, -0.66, 0.44))
 
     def point(self, f0, f1, side="r"):
         arm = (-1.5, 0, 0)
@@ -373,67 +383,178 @@ def notebook_prop(name, parent=None, loc=(0, 0, 0), page_text=None, bible_paper=
 
 
 # ---------------------------------------------------------------- environment
-def ground(bible, size=120, seed=1):
-    bm = bmesh.new()
-    bmesh.ops.create_grid(bm, x_segments=60, y_segments=60, size=size / 2)
-    rnd = random.Random(seed)
-    for v in bm.verts:
-        r = v.co.xy.length
-        hill = 2.2 * math.exp(-(r / 14) ** 2)            # village hill in the centre
-        rim = 0 if r < 40 else (r - 40) * 0.35             # bowl rising to the mountains
-        v.co.z = hill + rim + rnd.uniform(-0.08, 0.08)
-    return _obj("ground", bm, mat("grass", pal(bible, "grass"), 0.9))
+def mat_vcol(name, rough=0.85, smooth_sheen=0.0):
+    """Material that takes its colour from the mesh's per-face colour attribute 'Col'."""
+    if name in _MATS:
+        return _MATS[name]
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    attr = nt.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = "Col"
+    nt.links.new(attr.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = rough
+    _MATS[name] = m
+    return m
+
+
+def paint_faces(me, color_fn):
+    """Per-face flat colours: color_fn(face_center, face_normal, index) -> (r, g, b)."""
+    attr = me.color_attributes.new("Col", "FLOAT_COLOR", "CORNER")
+    for poly in me.polygons:
+        c = color_fn(poly.center, poly.normal, poly.index)
+        for li in poly.loop_indices:
+            attr.data[li].color = (*c, 1.0)
+
+
+def _jit(rnd, c, amt):
+    k = 1 + rnd.uniform(-amt, amt)
+    return tuple(max(0.0, min(1.0, v * k)) for v in c)
+
+
+def _noise2(x, y, seed=0):
+    return (math.sin(x * 0.11 + seed) * math.cos(y * 0.13 - seed) * 0.6
+            + math.sin(x * 0.31 + y * 0.27 + seed * 2) * 0.3
+            + math.sin(x * 0.73 - y * 0.61) * 0.1)
 
 
 def ground_height(x, y):
     r = math.hypot(x, y)
-    return 2.2 * math.exp(-(r / 14) ** 2) + (0 if r < 40 else (r - 40) * 0.35)
+    hill = 2.2 * math.exp(-(r / 14) ** 2)
+    rim = 0 if r < 40 else (r - 40) * 0.35
+    roll = 0.0 if r < 22 else min(1.0, (r - 22) / 10) * 0.9 * _noise2(x, y, 3)
+    return hill + rim + roll
 
 
-def mountain_ring(bible, count=14, radius=62, seed=3):
+FIELD_COLORS = [(0.98, 0.80, 0.10), (0.95, 0.35, 0.20), (0.62, 0.35, 0.80), (0.95, 0.95, 0.85),
+                (0.40, 0.72, 0.18), (0.98, 0.62, 0.12)]
+
+
+def ground(bible, size=150, seed=1, segs=150):
+    bm = bmesh.new()
+    bmesh.ops.create_grid(bm, x_segments=segs, y_segments=segs, size=size / 2)
     rnd = random.Random(seed)
-    rock, snow = mat("rock", pal(bible, "rock"), 0.95), mat("snow", pal(bible, "snow"), 0.6)
+    for v in bm.verts:
+        v.co.z = ground_height(v.co.x, v.co.y) + rnd.uniform(-0.05, 0.05)
+    ob = _obj("ground", bm, mat_vcol("ground_mat", 0.95))
+    g, gd = pal(bible, "grass"), pal(bible, "grass_dark")
+    path = (0.62, 0.48, 0.32)
+    frnd = random.Random(seed + 7)
+
+    def col(c, n, i):
+        r = math.hypot(c.x, c.y)
+        a = math.degrees(math.atan2(c.y, c.x)) % 360
+        if 15.3 < r < 16.9 or (r < 12 and abs(c.x) < 0.9 and c.y < 0):   # ring road + path to tower door
+            return _jit(frnd, path, 0.08)
+        if 26 < r < 41 and not (80 < a < 100):                            # patchwork fields, gap for the road out
+            cell = int(a // 9) * 7 + int((r - 26) // 3.8)
+            base = FIELD_COLORS[(cell * 5 + seed) % len(FIELD_COLORS)]
+            return _jit(frnd, base, 0.10)
+        t = min(1.0, max(0.0, (r - 20) / 30))
+        base = tuple(g[k] * (1 - t) + gd[k] * t for k in range(3))
+        return _jit(frnd, base, 0.12)
+
+    paint_faces(ob.data, col)
+    return ob
+
+
+def mountain(name, loc, radius, height, seed, bible):
+    rnd = random.Random(seed)
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
+    for v in bm.verts:
+        z = v.co.z
+        if z < 0:                      # bury the lower half so no flat skirt faces show
+            v.co.x *= radius * 1.05
+            v.co.y *= radius * 1.05
+            v.co.z = -3.0
+            continue
+        taper = (1 - z) ** 1.25 + 0.03
+        v.co.x *= radius * taper
+        v.co.y *= radius * taper
+        v.co.z = z * height
+        v.co += Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1))) * radius * 0.06
+    ob = _obj(name, bm, mat_vcol("mountain_mat", 0.9))
+    ob.location = loc
+    rock, snow, grass = pal(bible, "rock"), pal(bible, "snow"), pal(bible, "grass_dark")
+    crnd = random.Random(seed + 1)
+    snow_line = height * crnd.uniform(0.58, 0.70)
+
+    def col(c, n, i):
+        if c.z > snow_line + crnd.uniform(-1.5, 1.5) and n.z > 0.25:
+            return _jit(crnd, snow, 0.03)
+        if c.z < height * 0.22 and n.z > 0.45:
+            return _jit(crnd, grass, 0.12)
+        return _jit(crnd, rock, 0.10)
+
+    paint_faces(ob.data, col)
+    return ob
+
+
+def mountain_ring(bible, count=16, radius=66, seed=3):
+    rnd = random.Random(seed)
     for i in range(count):
-        a = i / count * 2 * math.pi + rnd.uniform(-0.1, 0.1)
-        h = rnd.uniform(18, 34)
-        x, y = math.cos(a) * radius, math.sin(a) * radius
-        m = cone(f"mtn{i}", rnd.uniform(12, 18), 0, h, 7, (x, y, h / 2 + 4), rock)
-        m.rotation_euler[2] = rnd.uniform(0, 3)
-        cap = cone(f"mtn{i}_snow", m.data.vertices[0].co.length * 0.28, 0, h * 0.28, 7,
-                   (x, y, 4 + h * 0.86 + 0.2), snow)
-        cap.rotation_euler = m.rotation_euler
+        a = i / count * 2 * math.pi + rnd.uniform(-0.12, 0.12)
+        r = radius + rnd.uniform(-4, 8)
+        x, y = math.cos(a) * r, math.sin(a) * r
+        mountain(f"mtn{i}", (x, y, ground_height(x, y) - 2), rnd.uniform(14, 22), rnd.uniform(26, 46), seed * 100 + i, bible)
 
 
-def tree(name, loc, seed, bible, scale=1.0):
+def tree(name, loc, seed, bible, scale=1.0, kind=None):
     rnd = random.Random(seed)
+    kind = kind or ("pine" if rnd.random() < 0.3 else "round")
     root = empty(name, loc)
     root.scale = (scale,) * 3
     cone(name + "_trunk", 0.22, 0.16, 1.6, 6, (0, 0, 0.8), mat("wood", pal(bible, "wood")), root)
-    leaf = mat("leaf", pal(bible, "grass_dark"), 0.9)
-    for k in range(3):
-        off = (rnd.uniform(-0.4, 0.4), rnd.uniform(-0.4, 0.4), 2.0 + k * 0.55)
-        ico(f"{name}_blob{k}", rnd.uniform(0.75, 1.05) * (1 - k * 0.18), 1, off, leaf, root, 0.12, seed + k)
+    shades = [(0.16, 0.48, 0.12), (0.22, 0.56, 0.14), (0.12, 0.38, 0.10), (0.28, 0.60, 0.18)]
+    if kind == "pine":
+        m = mat(f"pine{seed % 3}", shades[seed % 3], 0.9)
+        for k in range(3):
+            cone(f"{name}_tier{k}", 1.2 - k * 0.32, 0.1, 1.5, 7, (0, 0, 1.8 + k * 0.9), m, root)
+        return root
+    for k in range(rnd.randint(3, 5)):
+        off = (rnd.uniform(-0.6, 0.6), rnd.uniform(-0.6, 0.6), 2.1 + rnd.uniform(0, 0.9))
+        b = ico(f"{name}_blob{k}", rnd.uniform(0.75, 1.1), 2, off,
+                mat(f"leaf{(seed + k) % 4}", shades[(seed + k) % 4], 0.9), root, 0.05, seed + k)
+        for p in b.data.polygons:
+            p.use_smooth = True
     return root
 
 
 def house(name, loc, rot_z, wall, roof, bible, night=False):
     root = empty(name, loc)
     root.rotation_euler[2] = rot_z
-    w = mat(f"wall_{name}", wall)
-    rf = mat(f"roof_{name}", roof)
-    box(name + "_body", (3.2, 3.0, 2.6), (0, 0, 1.3), w, root, 0.04)
-    # gable roof from a 3-sided prism
+    w = mat(f"wall_{name}", wall, 0.85)
+    rf = mat(f"roof_{name}", roof, 0.7)
+    beam = mat("beam", (0.24, 0.13, 0.07), 0.8)
+    trim = mat("trim", (0.97, 0.97, 0.95), 0.6)
+    box(name + "_base", (3.4, 3.2, 0.5), (0, 0, 0.25), mat("stone", pal(bible, "stone"), 0.9), root, 0.04)
+    box(name + "_body", (3.2, 3.0, 2.8), (0, 0, 1.6), w, root, 0.03)
+    # half-timbering: corner posts, mid rail, diagonal braces on the front
+    for x in (-1.6, 1.6):
+        for y in (-1.5, 1.5):
+            box(f"{name}_post{x}{y}", (0.18, 0.18, 2.8), (x, y, 1.6), beam, root)
+    box(name + "_rail_f", (3.3, 0.12, 0.16), (0, -1.53, 1.9), beam, root)
+    box(name + "_rail_b", (3.3, 0.12, 0.16), (0, 1.53, 1.9), beam, root)
+    for x, s in ((-1.05, 1), (1.05, -1)):
+        box(f"{name}_brace{x}", (0.12, 0.10, 1.2), (x, -1.54, 2.45), beam, root, rot=(0, 0.6 * s, 0))
+    # roof with overhang
     bm = bmesh.new()
-    pts = [(-1.9, -1.7, 0), (1.9, -1.7, 0), (0, -1.7, 1.6), (-1.9, 1.7, 0), (1.9, 1.7, 0), (0, 1.7, 1.6)]
+    pts = [(-2.1, -1.9, 0), (2.1, -1.9, 0), (0, -1.9, 1.7), (-2.1, 1.9, 0), (2.1, 1.9, 0), (0, 1.9, 1.7)]
     vs = [bm.verts.new(p) for p in pts]
     for f in ((0, 1, 2), (5, 4, 3), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)):
         bm.faces.new([vs[i] for i in f])
     roof_ob = _obj(name + "_roof", bm, rf, root)
-    roof_ob.location = (0, 0, 2.6)
-    glow = mat("window_on", pal(bible, "window_night"), 0.5, emit=6.0) if night else mat("window_off", (0.15, 0.2, 0.3), 0.2)
-    for x in (-0.8, 0.8):
-        box(f"{name}_win{x}", (0.6, 0.06, 0.6), (x, -1.52, 1.5), glow, root)
-    box(name + "_door", (0.7, 0.06, 1.2), (0, -1.52, 0.6), mat("wood", pal(bible, "wood")), root)
+    roof_ob.location = (0, 0, 3.0)
+    box(name + "_chimney", (0.5, 0.5, 1.2), (1.0, 0.6, 4.1), mat("brick", (0.55, 0.25, 0.18)), root, 0.02)
+    glow = mat("window_on", pal(bible, "window_night"), 0.5, emit=8.0) if night else mat("window_off", (0.20, 0.32, 0.48), 0.15)
+    flowers = mat("flowerbox", (0.92, 0.25, 0.35), 0.8)
+    for x in (-0.85, 0.85):
+        box(f"{name}_frame{x}", (0.72, 0.07, 0.72), (x, -1.52, 1.35), trim, root)
+        box(f"{name}_win{x}", (0.56, 0.09, 0.56), (x, -1.53, 1.35), glow, root)
+        box(f"{name}_fbox{x}", (0.72, 0.22, 0.16), (x, -1.62, 0.95), flowers, root)
+    box(name + "_door", (0.7, 0.08, 1.3), (0, -1.53, 1.15), mat("wood", pal(bible, "wood")), root)
     return root
 
 
@@ -469,18 +590,40 @@ def ring_bell(pivot, f0, swings=3, amp=0.5, period=24):
 
 
 def shockwave(f0, f1, center=(0, 0, 15.6), max_r=60):
-    """Visual metaphor for the forgetting: a pale ring expands from the bell."""
-    bm = bmesh.new()
-    n, inner = 96, 0.94
-    outer_v = [bm.verts.new((math.cos(i / n * 2 * math.pi), math.sin(i / n * 2 * math.pi), 0)) for i in range(n)]
-    inner_v = [bm.verts.new((inner * math.cos(i / n * 2 * math.pi), inner * math.sin(i / n * 2 * math.pi), 0)) for i in range(n)]
-    for i in range(n):
-        j = (i + 1) % n
-        bm.faces.new((outer_v[i], outer_v[j], inner_v[j], inner_v[i]))
-    ring = _obj("shockwave", bm, mat("shock", (0.85, 0.95, 1.0), 0.2, emit=3.0, alpha=0.55))
-    ring.location = center
-    for f, s in ((f0 - 1, 0.01), (f0, 0.5), (f1, max_r)):
-        ring.scale = (s, s, 1)   # flat annulus grows in XY only; band width scales with radius
+    """Visual metaphor for the forgetting: a glassy pulse sphere expands from the bell.
+    Fresnel makes the rim glow and the middle stay clear, so it reads from any angle."""
+    ring = ico("shockwave", 1.0, 3, center)
+    for p in ring.data.polygons:
+        p.use_smooth = True
+    m = bpy.data.materials.new("shock")
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        if n.type != "OUTPUT_MATERIAL":
+            nt.nodes.remove(n)
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    lw = nt.nodes.new("ShaderNodeLayerWeight")
+    lw.inputs["Blend"].default_value = 0.25
+    tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = (0.75, 0.90, 1.0, 1)
+    em.inputs["Strength"].default_value = 1.2
+    pw = nt.nodes.new("ShaderNodeMath")
+    pw.operation = "POWER"
+    pw.inputs[1].default_value = 4.0          # keep only a thin glowing rim
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(lw.outputs["Facing"], pw.inputs[0])
+    nt.links.new(pw.outputs[0], mix.inputs["Fac"])
+    nt.links.new(tr.outputs[0], mix.inputs[1])
+    nt.links.new(em.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], out.inputs["Surface"])
+    m["ook_hazed"] = True
+    if hasattr(m, "surface_render_method"):
+        m.surface_render_method = "BLENDED"
+    ring.data.materials.append(m)
+    ring.visible_shadow = False if hasattr(ring, "visible_shadow") else None
+    for f, sc in ((f0 - 1, 0.01), (f0, 0.5), (f1, max_r)):
+        ring.scale = (sc, sc, sc * 0.45)
         ring.keyframe_insert("scale", frame=f)
     ring.hide_render = True
     ring.keyframe_insert("hide_render", frame=f0 - 1)
@@ -491,7 +634,7 @@ def shockwave(f0, f1, center=(0, 0, 15.6), max_r=60):
     return ring
 
 
-def village(bible, night=False, seed=5, houses=24, trees=40):
+def village(bible, night=False, seed=5, houses=24, trees=90):
     rnd = random.Random(seed)
     ground(bible)
     mountain_ring(bible)
@@ -499,13 +642,13 @@ def village(bible, night=False, seed=5, houses=24, trees=40):
     walls = [(0.95, 0.90, 0.78), (0.86, 0.55, 0.40), (0.98, 0.85, 0.55), (0.75, 0.82, 0.90)]
     roofs = [(0.75, 0.18, 0.15), (0.20, 0.35, 0.70), (0.30, 0.55, 0.30), (0.55, 0.30, 0.55)]
     for i in range(houses):
-        a = i / houses * 2 * math.pi
+        a = (i + 0.5) / houses * 2 * math.pi   # half-step offset keeps the south lane to the tower door clear
         r = 13 + (i % 2) * 6 + rnd.uniform(-0.8, 0.8)
         x, y = math.cos(a) * r, math.sin(a) * r
         house(f"house{i:02d}", (x, y, ground_height(x, y) - 0.1), a + math.pi / 2,
               rnd.choice(walls), rnd.choice(roofs), bible, night)
     for i in range(trees):
-        a, r = rnd.uniform(0, 2 * math.pi), rnd.uniform(24, 44)
+        a, r = rnd.uniform(0, 2 * math.pi), rnd.choice([rnd.uniform(21, 25.5), rnd.uniform(42, 58)])
         x, y = math.cos(a) * r, math.sin(a) * r
         tree(f"tree{i:02d}", (x, y, ground_height(x, y)), seed + i, bible, rnd.uniform(1.0, 1.8))
     return tower, pivot
@@ -513,30 +656,78 @@ def village(bible, night=False, seed=5, houses=24, trees=40):
 
 # ---------------------------------------------------------------- lighting
 LIGHTING = {
-    #          sun rot (deg x, z)   sun color         energy  sky color             sky str
-    "dawn":    ((78, 60), (1.0, 0.62, 0.38), 3.5, (0.55, 0.45, 0.60), 0.9),
-    "day":     ((45, 30), (1.0, 0.96, 0.90), 4.0, (0.45, 0.65, 0.95), 1.0),
-    "dusk":    ((82, -120), (1.0, 0.45, 0.25), 3.0, (0.35, 0.25, 0.45), 0.7),
-    "night":   ((55, 200), (0.55, 0.65, 1.0), 0.6, (0.03, 0.05, 0.12), 0.35),
-    "interior": ((60, 30), (1.0, 0.85, 0.65), 1.0, (0.10, 0.09, 0.08), 0.4),
-    "emergency": ((60, 30), (1.0, 0.15, 0.10), 0.8, (0.20, 0.02, 0.02), 0.4),
+    #          sun rot (deg x, z)   sun color            sun W  sky zenith            sky horizon           sky str  fog
+    "dawn":    ((68, 55), (1.0, 0.82, 0.62), 4.5, (0.24, 0.48, 0.92), (0.98, 0.82, 0.68), 1.0, 0.0012),
+    "day":     ((48, 35), (1.0, 0.96, 0.88), 5.0, (0.22, 0.48, 0.95), (0.75, 0.88, 1.00), 1.0, 0.0012),
+    "dusk":    ((80, -120), (1.0, 0.50, 0.28), 3.5, (0.18, 0.20, 0.45), (1.00, 0.50, 0.30), 0.8, 0.0018),
+    "night":   ((55, 200), (0.50, 0.62, 1.00), 0.7, (0.01, 0.02, 0.06), (0.06, 0.10, 0.22), 0.6, 0.0025),
+    "interior": ((60, 30), (1.0, 0.85, 0.65), 1.0, (0.10, 0.09, 0.08), (0.12, 0.10, 0.08), 0.4, 0.0),
+    "emergency": ((60, 30), (1.0, 0.15, 0.10), 0.8, (0.20, 0.02, 0.02), (0.30, 0.04, 0.04), 0.4, 0.0),
 }
 
 
-def lighting(preset):
-    (rx, rz), col, energy, sky, sky_str = LIGHTING[preset]
+def lighting(preset, fog=None):
+    (rx, rz), col, energy, zen, hor, sky_str, fog_d = LIGHTING[preset]
+    fog_d = fog_d if fog is None else fog
     sun_data = bpy.data.lights.new("sun", "SUN")
-    sun_data.color, sun_data.energy, sun_data.angle = col, energy, math.radians(2.5)
+    sun_data.color, sun_data.energy, sun_data.angle = col, energy, math.radians(3)
     sun = bpy.data.objects.new("sun", sun_data)
     bpy.context.scene.collection.objects.link(sun)
     sun.rotation_euler = (math.radians(rx), 0, math.radians(rz))
     world = bpy.data.worlds.new("world")
     bpy.context.scene.world = world
     world.use_nodes = True
-    bg = world.node_tree.nodes["Background"]
-    bg.inputs["Color"].default_value = (*sky, 1)
+    nt = world.node_tree
+    bg = nt.nodes["Background"]
+    # vertical gradient sky: horizon colour near the ground, zenith overhead
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    nt.links.new(tc.outputs["Generated"], sep.inputs[0])
+    nt.links.new(sep.outputs["Z"], ramp.inputs["Fac"])
+    ramp.color_ramp.elements[0].position = 0.0     # Generated.z of the world = view direction z (-1..1)
+    ramp.color_ramp.elements[0].color = (*hor, 1)
+    ramp.color_ramp.elements[1].position = 0.38
+    ramp.color_ramp.elements[1].color = (*zen, 1)
+    nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
     bg.inputs["Strength"].default_value = sky_str
+    bpy.context.scene["ook_haze"] = (*hor, fog_d)
     return sun
+
+
+def atmosphere(start=25.0, end=None):
+    """Aerial perspective: blend every surface toward the horizon colour with camera distance.
+
+    Cheap (no volumes, works in EEVEE and Cycles) and gives the hazy depth the reference has.
+    Call after all objects exist. Density from the lighting preset sets how far the haze reaches.
+    """
+    h = bpy.context.scene.get("ook_haze")
+    if not h or h[3] <= 0:
+        return
+    col, dens = h[:3], h[3]
+    end = end or (start + 1.0 / dens * 0.35)
+    for m in bpy.data.materials:
+        if not m.use_nodes or m.get("ook_hazed"):
+            continue
+        nt = m.node_tree
+        out = next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"), None)
+        if not out or not out.inputs["Surface"].links:
+            continue
+        src = out.inputs["Surface"].links[0].from_socket
+        cam = nt.nodes.new("ShaderNodeCameraData")
+        rng = nt.nodes.new("ShaderNodeMapRange")
+        rng.inputs["From Min"].default_value = start
+        rng.inputs["From Max"].default_value = end
+        rng.inputs["To Max"].default_value = 0.6
+        emi = nt.nodes.new("ShaderNodeEmission")
+        emi.inputs["Color"].default_value = (*col, 1)
+        mix = nt.nodes.new("ShaderNodeMixShader")
+        nt.links.new(cam.outputs["View Distance"], rng.inputs["Value"])
+        nt.links.new(rng.outputs["Result"], mix.inputs["Fac"])
+        nt.links.new(src, mix.inputs[1])
+        nt.links.new(emi.outputs[0], mix.inputs[2])
+        nt.links.new(mix.outputs[0], out.inputs["Surface"])
+        m["ook_hazed"] = True
 
 
 def point_light(name, loc, color, energy=500, radius=0.5):
@@ -549,7 +740,7 @@ def point_light(name, loc, color, energy=500, radius=0.5):
 
 
 # ---------------------------------------------------------------- camera
-def camera(preset, f0, f1, start, end=None, target=(0, 0, 0), target_end=None, lens=28, shake=0.0):
+def camera(preset, f0, f1, start, end=None, target=(0, 0, 0), target_end=None, lens=28, shake=0.0, fstop=None):
     """Presets: static, push_in, pull_out, dolly, crane_up, orbit. Camera always tracks an empty,
     so composition is set by (position, target) pairs, never by hand-tuned rotations."""
     cd = bpy.data.cameras.new("cam")
@@ -561,6 +752,10 @@ def camera(preset, f0, f1, start, end=None, target=(0, 0, 0), target_end=None, l
     tgt = empty("cam_target", target)
     con = cam.constraints.new("TRACK_TO")
     con.target, con.track_axis, con.up_axis = tgt, "TRACK_NEGATIVE_Z", "UP_Y"
+    if fstop:  # shallow depth of field, focused on the tracked target
+        cd.dof.use_dof = True
+        cd.dof.focus_object = tgt
+        cd.dof.aperture_fstop = fstop
     start = Vector(start)
     end = Vector(end) if end else start
     if preset == "orbit":

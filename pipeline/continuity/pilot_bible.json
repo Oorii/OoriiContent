@@ -2,53 +2,174 @@
   "_doc": "Single source of truth for recurring characters, locations and colours. ook.py reads this file; never hard-code a character's look in a shot.",
   "episode": "EP01 The Bell That Makes Us Forget",
   "palette": {
-    "grass": [0.30, 0.62, 0.18],
-    "grass_dark": [0.18, 0.40, 0.12],
-    "rock": [0.42, 0.40, 0.44],
-    "snow": [0.92, 0.94, 0.98],
-    "stone": [0.70, 0.66, 0.58],
-    "wood": [0.40, 0.24, 0.13],
-    "bronze": [0.72, 0.45, 0.16],
-    "skin": [0.96, 0.74, 0.56],
-    "skin_dark": [0.55, 0.36, 0.24],
-    "paper": [0.95, 0.92, 0.82],
-    "ink": [0.06, 0.05, 0.05],
-    "window_night": [1.0, 0.72, 0.30],
-    "comet": [0.70, 0.90, 1.0]
+    "grass": [
+      0.3,
+      0.68,
+      0.12
+    ],
+    "grass_dark": [
+      0.16,
+      0.46,
+      0.1
+    ],
+    "rock": [
+      0.34,
+      0.34,
+      0.42
+    ],
+    "snow": [
+      0.92,
+      0.94,
+      0.98
+    ],
+    "stone": [
+      0.7,
+      0.66,
+      0.58
+    ],
+    "wood": [
+      0.4,
+      0.24,
+      0.13
+    ],
+    "bronze": [
+      0.72,
+      0.45,
+      0.16
+    ],
+    "skin": [
+      0.96,
+      0.74,
+      0.56
+    ],
+    "skin_dark": [
+      0.55,
+      0.36,
+      0.24
+    ],
+    "paper": [
+      0.95,
+      0.92,
+      0.82
+    ],
+    "ink": [
+      0.06,
+      0.05,
+      0.05
+    ],
+    "window_night": [
+      1.0,
+      0.72,
+      0.3
+    ],
+    "comet": [
+      0.7,
+      0.9,
+      1.0
+    ]
   },
   "characters": {
     "mira": {
       "role": "Protagonist, 12, the town's bell-keeper",
       "scale": 1.0,
       "skin": "skin",
-      "hair": {"style": "bob", "color": [0.85, 0.36, 0.10]},
-      "shirt": [0.10, 0.55, 0.58],
-      "pants": [0.16, 0.18, 0.30],
-      "shoes": [0.95, 0.95, 0.95],
+      "hair": {
+        "style": "bob",
+        "color": [
+          0.85,
+          0.36,
+          0.1
+        ]
+      },
+      "shirt": [
+        0.1,
+        0.55,
+        0.58
+      ],
+      "pants": [
+        0.16,
+        0.18,
+        0.3
+      ],
+      "shoes": [
+        0.95,
+        0.95,
+        0.95
+      ],
       "accessory": "scarf",
-      "accessory_color": [0.95, 0.80, 0.20]
+      "accessory_color": [
+        0.95,
+        0.8,
+        0.2
+      ]
     },
     "odile": {
       "role": "Mira's grandmother, former bell-keeper",
       "scale": 1.05,
       "skin": "skin",
-      "hair": {"style": "bun", "color": [0.82, 0.82, 0.86]},
-      "shirt": [0.45, 0.30, 0.58],
-      "pants": [0.25, 0.22, 0.28],
-      "shoes": [0.30, 0.20, 0.15],
+      "hair": {
+        "style": "bun",
+        "color": [
+          0.82,
+          0.82,
+          0.86
+        ]
+      },
+      "shirt": [
+        0.45,
+        0.3,
+        0.58
+      ],
+      "pants": [
+        0.25,
+        0.22,
+        0.28
+      ],
+      "shoes": [
+        0.3,
+        0.2,
+        0.15
+      ],
       "accessory": "glasses",
-      "accessory_color": [0.10, 0.10, 0.10]
+      "accessory_color": [
+        0.1,
+        0.1,
+        0.1
+      ]
     },
     "tomas": {
       "role": "Baker, neighbour",
       "scale": 1.15,
       "skin": "skin_dark",
-      "hair": {"style": "short", "color": [0.12, 0.08, 0.06]},
-      "shirt": [0.95, 0.95, 0.93],
-      "pants": [0.35, 0.28, 0.22],
-      "shoes": [0.20, 0.15, 0.12],
+      "hair": {
+        "style": "short",
+        "color": [
+          0.12,
+          0.08,
+          0.06
+        ]
+      },
+      "shirt": [
+        0.95,
+        0.95,
+        0.93
+      ],
+      "pants": [
+        0.35,
+        0.28,
+        0.22
+      ],
+      "shoes": [
+        0.2,
+        0.15,
+        0.12
+      ],
       "accessory": "mustache",
-      "accessory_color": [0.12, 0.08, 0.06]
+      "accessory_color": [
+        0.12,
+        0.08,
+        0.06
+      ]
     }
   },
   "locations": {

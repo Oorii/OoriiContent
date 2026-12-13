@@ -31,6 +31,8 @@ def parse_args():
     ap.add_argument("--still", type=int, help="render only this frame (relative to shot start)")
     ap.add_argument("--scale", type=int, default=100, help="resolution percentage for previews")
     ap.add_argument("--samples", type=int)
+    ap.add_argument("--range", type=int, nargs=2, metavar=("FIRST", "LAST"), help="render only these frames")
+    ap.add_argument("--step", type=int, default=1, help="render every Nth frame (previews)")
     ap.add_argument("--out", default="renders")
     return ap.parse_args(argv)
 
@@ -90,9 +92,10 @@ def build(shot, bible):
         elif ev["type"] == "face":
             chars[ev["char"]].face(ev["face"], ev["frame"])
 
+    ook.atmosphere(shot.get("haze_start", 25.0))
     cam = shot["camera"]
     ook.camera(cam["preset"], f0, f1, cam["from"], cam.get("to"), cam.get("target", (0, 0, 0)),
-               cam.get("target_to"), cam.get("lens", 28), cam.get("shake", 0.0))
+               cam.get("target_to"), cam.get("lens", 28), cam.get("shake", 0.0), cam.get("fstop"))
     return f0, f1
 
 
@@ -117,6 +120,9 @@ def main():
         scn.render.filepath = os.path.join(out_dir, f"{shot['id']}_still_{args.still:04d}.png")
         bpy.ops.render.render(write_still=True)
     else:
+        if args.range:
+            scn.frame_start, scn.frame_end = args.range
+        scn.frame_step = args.step
         scn.render.filepath = os.path.join(out_dir, f"{shot['id']}_")
         bpy.ops.render.render(animation=True)
     print("OOK_DONE", out_dir)
