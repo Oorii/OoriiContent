@@ -8,12 +8,12 @@ or a simple list of words: [{"word": "In", "start": 0.12, "end": 0.30}, ...]
 
 Output: an .ass subtitle file for ffmpeg's `subtitles=` filter.
 
-  python subtitles.py narration_timing.json captions.ass [--words-per-card 1] [--y 1240]
+  python subtitles.py narration_timing.json captions.ass [--words-per-card 1] [--y 1400]
 
 Style defaults match the brief: bold yellow, thick dark outline, one word (or short
 phrase) at a time, placed above the platform UI. 1080x1920 canvas: Reels/TikTok
 cover roughly the bottom 400 px and right 150 px with UI, so the default baseline is
-y=1240 (about 65% down), centred.
+y=1400 (about 73% down, clear of insert text and platform UI), centred.
 """
 import argparse
 import json
@@ -72,7 +72,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 
 
-def build(words, per_card=1, y=1240, font="Montserrat Black", size=130, outline=10, emphasis=()):
+def build(words, per_card=1, y=1400, font="Montserrat Black", size=130, outline=10, emphasis=()):
     out = [HEADER.format(font=font, size=size, outline=outline)]
     cards = [words[i:i + per_card] for i in range(0, len(words), per_card)]
     for i, card in enumerate(cards):
@@ -94,7 +94,7 @@ def main():
     ap.add_argument("timing")
     ap.add_argument("out")
     ap.add_argument("--words-per-card", type=int, default=1)
-    ap.add_argument("--y", type=int, default=1240)
+    ap.add_argument("--y", type=int, default=1400)
     ap.add_argument("--font", default="Montserrat Black")
     ap.add_argument("--size", type=int, default=130)
     ap.add_argument("--emphasis", default="", help="comma list of words to colour red")

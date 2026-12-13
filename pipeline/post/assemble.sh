@@ -21,7 +21,7 @@ TMP=$(mktemp -d)
 INTERP=""
 [ "$FPS_IN" != "$FPS" ] && INTERP="minterpolate=fps=$FPS:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
 LOOK=""
-[ "$GRADE" = "1" ] && LOOK="eq=saturation=1.12:contrast=1.04,split[a][b];[b]curves=all='0/0 0.6/0 1/1',gblur=sigma=18[gl];[a][gl]blend=all_mode=screen:all_opacity=0.35,vignette=angle=PI/5,"
+[ "$GRADE" = "1" ] && LOOK="eq=saturation=1.12:contrast=1.04,format=gbrp,split[a][b];[b]curves=all='0/0 0.6/0 1/1',gblur=sigma=18[gl];[a][gl]blend=all_mode=screen:all_opacity=0.35,vignette=angle=PI/5,format=yuv420p,"
 
 # 1. picture: each shot -> 1080x1920 30 fps intermediate, then concat
 : > "$TMP/list.txt"
