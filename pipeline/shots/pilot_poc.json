@@ -22,7 +22,7 @@
       "camera": {"preset": "crane_up", "from": [6, -34, 6], "to": [10, -46, 26], "target": [0, 0, 8], "target_to": [0, 0, 6], "lens": 24}
     },
     {
-      "id": "S07",
+      "id": "S12",
       "beat": "CONTRADICTION - 'I opened my notebook... and found a page I don't remember writing.'",
       "frames": 90,
       "env": "village",
@@ -38,7 +38,7 @@
       "camera": {"preset": "push_in", "from": [0.6, -9.8, 4.4], "to": [0.3, -7.6, 4.2], "target": [0, -4.6, 3.75], "lens": 50}
     },
     {
-      "id": "S08",
+      "id": "S13",
       "beat": "REVEAL OF THE NOTE - insert shot of the page: 'NEVER RING THE BELL.'",
       "frames": 60,
       "env": "table",
