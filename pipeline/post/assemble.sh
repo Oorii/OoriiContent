@@ -29,9 +29,13 @@ LOOK=""
 while read -r SHOT TRIM TAG; do
   [ -z "${SHOT:-}" ] && continue
   FB=""
-  [ "${TAG:-}" = "fb" ] && FB="eq=saturation=0.45:brightness=-0.02,colorbalance=bs=0.08:ms=0.04:hs=0.02,"
+  [ "${TAG:-}" = "fb" ] && FB="eq=saturation=0.45:brightness=-0.02,colorbalance=bs=0.08:bm=0.04:bh=0.02,"
+  # hold the last frame so every shot lasts exactly (images / FPS_IN): interpolation otherwise eats
+  # a few frames per shot and captions drift by seconds over a full episode
+  N=$(ls "$R/$SHOT/${SHOT}"_*.png | wc -l)
   ffmpeg -nostdin -v error -y -framerate "$FPS_IN" -pattern_type glob -i "$R/$SHOT/${SHOT}_*.png" \
-    -vf "scale=1080:1920:flags=lanczos,${INTERP}${LOOK}${FB}format=yuv420p" -r $FPS \
+    -vf "scale=1080:1920:flags=lanczos,${INTERP}${LOOK}${FB}tpad=stop_mode=clone:stop_duration=0.5,format=yuv420p" -r $FPS \
+    -t "$(python3 -c "print($N/$FPS_IN)")" \
     -c:v libx264 -crf 14 -preset medium "$TMP/$SHOT.mp4"
   if [ -n "${TRIM:-}" ] && [ "${TRIM}" != "0" ]; then
     D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$TMP/$SHOT.mp4")
