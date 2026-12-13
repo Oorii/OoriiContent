@@ -3,7 +3,8 @@
 #
 #   pipeline/post/assemble.sh RENDERS_DIR AUDIO_DIR OUT.mp4
 #
-# RENDERS_DIR/edit.txt   shot IDs in cut order, one per line (optional 2nd column: seconds to trim from the end)
+# RENDERS_DIR/edit.txt   shot IDs in cut order, one per line (optional 2nd column: seconds to trim from the end,
+#                        optional 3rd column 'fb' = flashback grade: desaturated, slightly blue)
 # RENDERS_DIR/<SHOT>/<SHOT>_####.png   frames from render_shot.py (any numbering; --step 2 renders are fine)
 # AUDIO_DIR/timing.json  word timings (ElevenLabs with-timestamps JSON or [{word,start,end}]) -> captions
 # AUDIO_DIR/narration.(mp3|wav)  optional; music.(mp3|wav) optional (ducked under narration)
@@ -25,12 +26,14 @@ LOOK=""
 
 # 1. picture: each shot -> 1080x1920 30 fps intermediate, then concat
 : > "$TMP/list.txt"
-while read -r SHOT TRIM; do
+while read -r SHOT TRIM TAG; do
   [ -z "${SHOT:-}" ] && continue
+  FB=""
+  [ "${TAG:-}" = "fb" ] && FB="eq=saturation=0.45:brightness=-0.02,colorbalance=bs=0.08:ms=0.04:hs=0.02,"
   ffmpeg -nostdin -v error -y -framerate "$FPS_IN" -pattern_type glob -i "$R/$SHOT/${SHOT}_*.png" \
-    -vf "scale=1080:1920:flags=lanczos,${INTERP}${LOOK}format=yuv420p" -r $FPS \
+    -vf "scale=1080:1920:flags=lanczos,${INTERP}${LOOK}${FB}format=yuv420p" -r $FPS \
     -c:v libx264 -crf 14 -preset medium "$TMP/$SHOT.mp4"
-  if [ -n "${TRIM:-}" ]; then
+  if [ -n "${TRIM:-}" ] && [ "${TRIM}" != "0" ]; then
     D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$TMP/$SHOT.mp4")
     ffmpeg -nostdin -v error -y -i "$TMP/$SHOT.mp4" -t "$(python3 -c "print($D-$TRIM)")" -c copy "$TMP/${SHOT}_t.mp4"
     mv "$TMP/${SHOT}_t.mp4" "$TMP/$SHOT.mp4"

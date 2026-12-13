@@ -170,11 +170,79 @@
         0.08,
         0.06
       ]
+    },
+    "hale_m": {
+      "role": "Mr. Hale, neighbour",
+      "scale": 1.1,
+      "skin": "skin",
+      "hair": {
+        "style": "short",
+        "color": [
+          0.55,
+          0.55,
+          0.58
+        ]
+      },
+      "shirt": [
+        0.35,
+        0.5,
+        0.3
+      ],
+      "pants": [
+        0.3,
+        0.28,
+        0.25
+      ],
+      "shoes": [
+        0.2,
+        0.15,
+        0.12
+      ],
+      "accessory": "glasses",
+      "accessory_color": [
+        0.15,
+        0.1,
+        0.08
+      ]
+    },
+    "hale_f": {
+      "role": "Mrs. Hale, neighbour",
+      "scale": 1.0,
+      "skin": "skin",
+      "hair": {
+        "style": "bun",
+        "color": [
+          0.6,
+          0.35,
+          0.2
+        ]
+      },
+      "shirt": [
+        0.85,
+        0.45,
+        0.5
+      ],
+      "pants": [
+        0.3,
+        0.25,
+        0.35
+      ],
+      "shoes": [
+        0.25,
+        0.15,
+        0.12
+      ],
+      "accessory": "scarf",
+      "accessory_color": [
+        0.95,
+        0.9,
+        0.8
+      ]
     }
   },
   "locations": {
     "village": "Hillcrest: ring of 24 houses around a central bell tower on a low hill, mountain wall on all sides. Tower faces south. Mira's house is the blue-roof house east of the tower.",
-    "tower_interior": "Spiral wooden stairs, bell chamber at top with 4 open arches; hatch in the floor directly under the bell leads to the archive room.",
+    "tower_interior": "Tower is 6x6 m (belfry floor 6.3 m, pillars at the corners, 1.1 m clear around the bell). Spiral wooden stairs inside the base, bell rope down the middle; hatch in the belfry floor under the bell leads to the archive room. Clock on the south face at 9.6 m.",
     "archive": "Low stone room, shelves floor to ceiling, notebooks with spines dated by year; a single desk with a candle."
   },
   "props": {

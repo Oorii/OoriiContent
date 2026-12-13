@@ -193,7 +193,7 @@ def pal(bible, key):
 EXPRESSIONS = {
     #            brow tilt (rad), brow raise, mouth,  pupil scale
     "neutral":    (0.00, 0.00, "flat", 1.0),
-    "happy":      (0.10, 0.02, "smile", 1.0),
+    "happy":      (-0.12, 0.03, "smile", 1.0),
     "surprised":  (0.00, 0.06, "open", 0.7),
     "worried":    (-0.35, 0.03, "frown", 0.9),
     "determined": (0.35, -0.02, "flat", 1.0),
@@ -289,8 +289,11 @@ class Character:
             box(f"{self.id}_scarf", (0.66, 0.38, 0.12), (0, 0, 0.66), m, self.hip, 0.03)
             box(f"{self.id}_scarf_tail", (0.14, 0.05, 0.30), (0.16, -0.19, 0.50), m, self.hip, 0.02)
         elif kind == "glasses":
-            for side in (1, -1):
-                box(f"{self.id}_lens{side}", (0.17, 0.01, 0.17), (0.13 * side, -0.285, 0.03), m, self.head)
+            glass = mat("lens_glass", (0.75, 0.88, 1.0), 0.05, alpha=0.18)
+            for side in (1, -1):   # clear lens + dark rim on top and bottom, so the eyes still read
+                box(f"{self.id}_lens{side}", (0.17, 0.01, 0.17), (0.13 * side, -0.285, 0.03), glass, self.head)
+                box(f"{self.id}_rim{side}", (0.19, 0.02, 0.02), (0.13 * side, -0.287, -0.065), m, self.head)
+            box(f"{self.id}_bridge", (0.08, 0.02, 0.02), (0, -0.287, 0.02), m, self.head)
         elif kind == "mustache":
             box(f"{self.id}_mustache", (0.26, 0.03, 0.06), (0, -0.275, -0.07), m, self.head, 0.01)
 
@@ -299,7 +302,9 @@ class Character:
         tilt, raise_, mouth, pup = EXPRESSIONS[name]
         for i, b in enumerate(self.brows):
             side = 1 if i == 0 else -1
-            b.rotation_euler = (0, tilt * side, 0)   # +tilt = inner ends down (determined), -tilt = inner ends up (worried)
+            # Ry(+a) on the +x brow lifts its inner (-x) end. So -tilt (worried/sad) -> inner ends up,
+            # +tilt (determined) -> inner ends down. Checked on a render, not by intuition.
+            b.rotation_euler = (0, -tilt * side, 0)
             b.location.z = 0.15 + raise_
             b.keyframe_insert("rotation_euler", frame=frame)
             b.keyframe_insert("location", frame=frame)
@@ -352,6 +357,72 @@ class Character:
         else:
             self._key_pose(f0 + 8, arm_l=arm)
             self._key_pose(f1, arm_l=arm)
+
+    def follow(self, f0, f1, points, speed="run"):
+        """Move along waypoints (e.g. a spiral stair), facing the direction of travel."""
+        swing, bob, cycle = (0.55, 0.05, 16) if speed == "walk" else (0.95, 0.10, 10)
+        pts = [Vector(p) for p in points]
+        n = len(pts) - 1
+        for i, p in enumerate(pts):
+            f = f0 + round((f1 - f0) * i / n)
+            d = pts[min(i + 1, n)] - pts[max(i - 1, 0)]
+            self.root.location = p
+            self.root.rotation_euler[2] = math.atan2(d.x, -d.y)
+            self.root.keyframe_insert("location", frame=f)
+            self.root.keyframe_insert("rotation_euler", frame=f)
+        for f in range(f0, f1 + 1, max(1, cycle // 4)):
+            ph = (f - f0) / cycle * 2 * math.pi
+            self._key_pose(f, legs=swing * math.sin(ph), arms=swing * 0.8 * math.sin(ph),
+                           bob=bob * abs(math.cos(ph)))
+
+    def sit(self, f0, f1, head_pitch=0.25):
+        """Sitting on the floor, legs forward; arms holding something in the lap."""
+        self.hip.location.z = 0.22
+        for f in range(f0, f1 + 1, 20):
+            self.leg_l.rotation_euler = self.leg_r.rotation_euler = (-1.5, 0, 0)
+            self.arm_l.rotation_euler = (-1.0, 0, -0.3)
+            self.arm_r.rotation_euler = (-1.0, 0, 0.3)
+            self.hip.location.z = 0.22
+            self.neck.rotation_euler = (head_pitch + 0.03 * math.sin(f / 9), 0, 0)
+            for ob, path in ((self.leg_l, "rotation_euler"), (self.leg_r, "rotation_euler"),
+                             (self.arm_l, "rotation_euler"), (self.arm_r, "rotation_euler"),
+                             (self.hip, "location"), (self.neck, "rotation_euler")):
+                ob.keyframe_insert(path, frame=f)
+
+    def crawl(self, f0, f1, start, end):
+        """On hands and knees under the bell."""
+        start, end = Vector(start), Vector(end)
+        d = end - start
+        self.root.rotation_euler[2] = math.atan2(d.x, -d.y)
+        self.root.location = start
+        self.root.keyframe_insert("location", frame=f0)
+        self.root.location = end
+        self.root.keyframe_insert("location", frame=f1)
+        self.hip.rotation_euler = (-1.25, 0, 0)
+        self.hip.keyframe_insert("rotation_euler", frame=f0)
+        for f in range(f0, f1 + 1, 6):
+            ph = (f - f0) / 24 * 2 * math.pi
+            self._key_pose(f, legs=1.4 + 0.25 * math.sin(ph), bob=-0.35, head_pitch=-0.9,
+                           arm_l=(-1.35 + 0.25 * math.sin(ph), 0, 0), arm_r=(-1.35 - 0.25 * math.sin(ph), 0, 0))
+            self.leg_r.rotation_euler = (1.4 - 0.25 * math.sin(ph), 0, 0)
+            self.leg_r.keyframe_insert("rotation_euler", frame=f)
+
+    def reach(self, f0, f1, height=-1.9):
+        """Arm reaching up (pulling the bell rope, tying the page)."""
+        for f in range(f0, f1 + 1, 12):
+            k = math.sin((f - f0) / 24 * math.pi) * 0.25
+            self._key_pose(f, arm_r=(height + k, 0, 0.1), arm_l=(height - k, 0, -0.1), head_pitch=-0.25)
+
+    def hug(self, f0, f1):
+        self._key_pose(f0)
+        for f in range(f0 + 10, f1 + 1, 20):
+            self._key_pose(f, arm_l=(-1.35, 0, -0.55), arm_r=(-1.35, 0, 0.55), head_pitch=0.05)
+
+    def talk(self, f0, f1, face="happy"):
+        """Flap between the open and resting mouth every 5 frames."""
+        for i, f in enumerate(range(f0, f1, 5)):
+            self.face("surprised" if i % 2 == 0 else face, f)
+        self.face(face, f1)
 
     def locomote(self, f0, f1, start, end, speed="walk"):
         """Move root from start to end, facing travel direction, with a limb cycle."""
@@ -445,7 +516,7 @@ def ground(bible, size=150, seed=1, segs=150):
     def col(c, n, i):
         r = math.hypot(c.x, c.y)
         a = math.degrees(math.atan2(c.y, c.x)) % 360
-        if 15.3 < r < 16.9 or (r < 12 and abs(c.x) < 0.9 and c.y < 0):   # ring road + path to tower door
+        if 15.3 < r < 16.9 or (r < 12 and abs(c.x) < 0.9 and c.y < -3):   # ring road + path to tower door
             return _jit(frnd, path, 0.08)
         if 26 < r < 41 and not (80 < a < 100):                            # patchwork fields, gap for the road out
             cell = int(a // 9) * 7 + int((r - 26) // 3.8)
@@ -562,23 +633,66 @@ def bell_tower(bible, loc=(0, 0, 0)):
     stone = mat("stone", pal(bible, "stone"), 0.9)
     roof = mat("tower_roof", (0.55, 0.15, 0.12))
     root = empty("tower", loc)
-    box("tower_base", (4, 4, 12), (0, 0, 6), stone, root, 0.05)
-    for i, (x, y) in enumerate(((-1.7, -1.7), (1.7, -1.7), (-1.7, 1.7), (1.7, 1.7))):
-        box(f"tower_pillar{i}", (0.6, 0.6, 4), (x, y, 14), stone, root, 0.03)
-    box("tower_floor", (4.2, 4.2, 0.4), (0, 0, 12.1), stone, root)
-    box("tower_cap", (4.6, 4.6, 0.5), (0, 0, 16.2), stone, root)
-    cone("tower_spire", 3.4, 0, 4.5, 4, (0, 0, 18.7), roof, root).rotation_euler[2] = math.pi / 4
+    box("tower_base", (6, 6, 12), (0, 0, 6), stone, root, 0.05)
+    for i, (x, y) in enumerate(((-2.6, -2.6), (2.6, -2.6), (-2.6, 2.6), (2.6, 2.6))):
+        box(f"tower_pillar{i}", (0.7, 0.7, 4), (x, y, 14), stone, root, 0.03)
+    box("tower_floor", (6.3, 6.3, 0.4), (0, 0, 12.1), stone, root)
+    box("tower_cap", (6.9, 6.9, 0.5), (0, 0, 16.2), stone, root)
+    cone("tower_spire", 5.0, 0, 5.5, 4, (0, 0, 19.2), roof, root).rotation_euler[2] = math.pi / 4
     # bell: pivot at the yoke so it swings
     pivot = empty("bell_pivot", (0, 0, 15.6), root)
     bronze = mat("bronze", pal(bible, "bronze"), 0.35)
     cone("bell", 1.1, 0.55, 1.8, 10, (0, 0, -1.0), bronze, pivot)
     box("bell_yoke", (1.6, 0.3, 0.3), (0, 0, 0), mat("wood", pal(bible, "wood")), pivot)
+    # belfry details: hatch under the bell (archive below) and the rope down the stairwell
+    box("tower_hatch", (1.0, 1.0, 0.06), (0, 0, 12.33), mat("hatch_wood", (0.42, 0.26, 0.14), 0.8), root)
+    box("tower_hatch_ring", (0.2, 0.04, 0.04), (0, -0.35, 12.38), mat("iron", (0.12, 0.12, 0.13), 0.5), root)
+    cone("bell_rope", 0.035, 0.035, 2.6, 6, (0.55, 0, -1.3), mat("rope", (0.82, 0.68, 0.42), 0.9), pivot)
+    # clock on the south face (clue: 7:01)
+    clock(root, (0, -3.02, 9.6))
     # door + sign (continuity: "RING AT 7. EVERY DAY. NO MATTER WHAT.")
-    box("tower_door", (1.6, 0.1, 2.6), (0, -2.02, 1.3), mat("wood", pal(bible, "wood")), root)
-    sign = box("tower_sign", (1.8, 0.06, 0.8), (0, -2.12, 3.4), mat("sign", (0.55, 0.36, 0.2)), root)
-    text("tower_sign_txt", "RING AT 7.\nEVERY DAY.\nNO MATTER WHAT.", 0.17, (0, -2.16, 3.4),
+    box("tower_door", (1.6, 0.1, 2.6), (0, -3.02, 1.3), mat("wood", pal(bible, "wood")), root)
+    sign = box("tower_sign", (1.8, 0.06, 0.8), (0, -3.12, 3.4), mat("sign", (0.55, 0.36, 0.2)), root)
+    text("tower_sign_txt", "RING AT 7.\nEVERY DAY.\nNO MATTER WHAT.", 0.17, (0, -3.16, 3.4),
          (math.pi / 2, 0, 0), mat("ink", pal(bible, "ink")), root)
     return root, pivot
+
+
+def clock(parent, loc, radius=0.9):
+    face = cone("clock_face", radius, radius, 0.08, 24, loc, mat("clock_face", (0.96, 0.93, 0.84), 0.6), parent)
+    face.rotation_euler = (math.pi / 2, 0, 0)
+    cone("clock_rim", radius + 0.1, radius + 0.1, 0.06, 24, (loc[0], loc[1] + 0.03, loc[2]),
+         mat("brass", (0.8, 0.6, 0.25), 0.35), parent).rotation_euler = (math.pi / 2, 0, 0)
+    ink = mat("ink_clock", (0.08, 0.07, 0.07), 0.4)
+    for k in range(12):
+        a = k / 12 * 2 * math.pi
+        box(f"clock_tick{k}", (0.06, 0.02, 0.16 if k % 3 == 0 else 0.09),
+            (loc[0] + math.sin(a) * radius * 0.82, loc[1] - 0.05, loc[2] + math.cos(a) * radius * 0.82), ink, parent,
+            rot=(0, a, 0))
+    hp = empty("clock_hour", (loc[0], loc[1] - 0.07, loc[2]), parent)
+    box("clock_hour_hand", (0.07, 0.02, radius * 0.5), (0, 0, radius * 0.22), ink, hp)
+    mp = empty("clock_min", (loc[0], loc[1] - 0.09, loc[2]), parent)
+    box("clock_min_hand", (0.045, 0.02, radius * 0.75), (0, 0, radius * 0.34), ink, mp)
+    set_clock(7, 0)
+
+
+def set_clock(h, m, frame=None):
+    """Hands are pivots rotating about the face normal (y). Clockwise as seen from -y = +y rotation."""
+    hp, mp = bpy.data.objects.get("clock_hour"), bpy.data.objects.get("clock_min")
+    if not hp:
+        return
+    hp.rotation_euler = (0, ((h % 12) + m / 60) / 12 * 2 * math.pi, 0)
+    mp.rotation_euler = (0, m / 60 * 2 * math.pi, 0)
+    if frame is not None:
+        hp.keyframe_insert("rotation_euler", frame=frame)
+        mp.keyframe_insert("rotation_euler", frame=frame)
+
+
+def tower_base_z():
+    return ground_height(0, 0) - 0.2
+
+
+BELFRY_Z = 12.33   # belfry floor top, relative to the tower root
 
 
 def ring_bell(pivot, f0, swings=3, amp=0.5, period=24):
@@ -661,6 +775,7 @@ LIGHTING = {
     "day":     ((48, 35), (1.0, 0.96, 0.88), 5.0, (0.22, 0.48, 0.95), (0.75, 0.88, 1.00), 1.0, 0.0012),
     "dusk":    ((80, -120), (1.0, 0.50, 0.28), 3.5, (0.18, 0.20, 0.45), (1.00, 0.50, 0.30), 0.8, 0.0018),
     "night":   ((55, 200), (0.50, 0.62, 1.00), 0.7, (0.01, 0.02, 0.06), (0.06, 0.10, 0.22), 0.6, 0.0025),
+    "sunrise": ((80, 70), (1.0, 0.70, 0.45), 4.0, (0.30, 0.50, 0.90), (1.00, 0.72, 0.50), 1.0, 0.0012),
     "interior": ((60, 30), (1.0, 0.85, 0.65), 1.0, (0.10, 0.09, 0.08), (0.12, 0.10, 0.08), 0.4, 0.0),
     "emergency": ((60, 30), (1.0, 0.15, 0.10), 0.8, (0.20, 0.02, 0.02), (0.30, 0.04, 0.04), 0.4, 0.0),
 }
