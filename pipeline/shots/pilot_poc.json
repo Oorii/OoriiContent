@@ -1,0 +1,270 @@
+{
+  "episode": "EP01",
+  "bible": "../continuity/pilot_bible.json",
+  "_doc": "Proof-of-concept: 3 shots from the pilot that test the hardest things first (wide establishing shot + effect, character acting close-up, readable insert). Frame counts at 30 fps. Coordinates in metres; a 2-value 'at' snaps to the ground.",
+  "shots": [
+    {
+      "id": "S01",
+      "beat": "HOOK - 'In this town, everyone forgets everything at exactly 7 AM.'",
+      "frames": 105,
+      "env": "village",
+      "light": "dawn",
+      "seed": 5,
+      "characters": [
+        {
+          "id": "tomas",
+          "at": [
+            9,
+            -10
+          ],
+          "facing": 20,
+          "action": {
+            "type": "walk",
+            "to": [
+              6,
+              -6
+            ],
+            "start": 1,
+            "end": 60
+          }
+        },
+        {
+          "id": "mira",
+          "at": [
+            3,
+            -5
+          ],
+          "facing": 0,
+          "action": {
+            "type": "idle"
+          }
+        }
+      ],
+      "events": [
+        {
+          "type": "bell_ring",
+          "frame": 30,
+          "swings": 3
+        },
+        {
+          "type": "shockwave",
+          "frame": 36,
+          "until": 96
+        },
+        {
+          "type": "face",
+          "char": "mira",
+          "frame": 50,
+          "face": "surprised"
+        }
+      ],
+      "camera": {
+        "preset": "crane_up",
+        "from": [
+          6,
+          -34,
+          6
+        ],
+        "to": [
+          10,
+          -46,
+          26
+        ],
+        "target": [
+          0,
+          0,
+          8
+        ],
+        "target_to": [
+          0,
+          0,
+          6
+        ],
+        "lens": 24
+      }
+    },
+    {
+      "id": "S02",
+      "beat": "CAUSE - 'Every morning the bell rings... and yesterday is gone.'",
+      "frames": 60,
+      "env": "village",
+      "light": "dawn",
+      "seed": 5,
+      "events": [
+        {
+          "type": "bell_ring",
+          "frame": 1,
+          "swings": 3
+        }
+      ],
+      "camera": {
+        "preset": "push_in",
+        "from": [
+          2.5,
+          -9.0,
+          4.5
+        ],
+        "to": [
+          2.0,
+          -7.5,
+          5.0
+        ],
+        "target": [
+          0,
+          0,
+          15.2
+        ],
+        "lens": 30
+      }
+    },
+    {
+      "id": "S12",
+      "beat": "CONTRADICTION - 'I opened my notebook... and found a page I don't remember writing.'",
+      "frames": 150,
+      "env": "village",
+      "light": "dawn",
+      "seed": 5,
+      "characters": [
+        {
+          "id": "mira",
+          "at": [
+            0.0,
+            -5.5
+          ],
+          "facing": 45,
+          "face": "neutral",
+          "action": {
+            "type": "read",
+            "start": 1,
+            "end": 150
+          }
+        }
+      ],
+      "events": [
+        {
+          "type": "face",
+          "char": "mira",
+          "frame": 70,
+          "face": "worried"
+        },
+        {
+          "type": "face",
+          "char": "mira",
+          "frame": 118,
+          "face": "scared"
+        }
+      ],
+      "camera": {
+        "preset": "push_in",
+        "from": [
+          3.0,
+          -8.5,
+          3.96
+        ],
+        "to": [
+          2.0,
+          -7.5,
+          3.81
+        ],
+        "target": [
+          0.0,
+          -5.5,
+          3.61
+        ],
+        "lens": 50,
+        "fstop": 2.0
+      },
+      "point_lights": [
+        {
+          "name": "key",
+          "at": [
+            0.5,
+            -8.9,
+            5.01
+          ],
+          "color": [
+            1.0,
+            0.82,
+            0.62
+          ],
+          "energy": 260
+        },
+        {
+          "name": "rim",
+          "at": [
+            -1.8,
+            -3.9,
+            4.81
+          ],
+          "color": [
+            0.7,
+            0.85,
+            1.0
+          ],
+          "energy": 220
+        }
+      ]
+    },
+    {
+      "id": "S13",
+      "beat": "REVEAL OF THE NOTE - insert shot of the page: 'NEVER RING THE BELL.'",
+      "frames": 90,
+      "env": "table",
+      "light": "interior",
+      "point_lights": [
+        {
+          "name": "candle",
+          "at": [
+            0.6,
+            -0.6,
+            1.0
+          ],
+          "color": [
+            1.0,
+            0.7,
+            0.4
+          ],
+          "energy": 110
+        }
+      ],
+      "props": [
+        {
+          "type": "notebook",
+          "name": "nb_insert",
+          "at": [
+            0,
+            0,
+            0.2
+          ],
+          "rot": [
+            -90,
+            0,
+            0
+          ],
+          "scale": 2.0,
+          "text": "NEVER\nRING\nTHE BELL"
+        }
+      ],
+      "camera": {
+        "preset": "push_in",
+        "from": [
+          0,
+          -0.25,
+          2.6
+        ],
+        "to": [
+          0,
+          -0.15,
+          1.7
+        ],
+        "target": [
+          0,
+          0,
+          0.2
+        ],
+        "lens": 40,
+        "fstop": 2.8
+      }
+    }
+  ]
+}
